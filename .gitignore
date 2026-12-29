@@ -1,0 +1,17 @@
+# Credenziali personali (mai su git)
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# IDE
+.idea/
+.vscode/
+
+# File generati dal programma
+bricklink_minifigures*.xlsx
+*.xlsx.tmp
+~$*.xlsx
+immagini/
