@@ -1,5 +1,7 @@
-# Credenziali personali (mai su git)
 .env
+
+/docs
+/tests
 
 # Python
 __pycache__/
@@ -15,3 +17,6 @@ bricklink_minifigures*.xlsx
 *.xlsx.tmp
 ~$*.xlsx
 immagini/
+
+# Dati per il sito (--format json|all)
+data/

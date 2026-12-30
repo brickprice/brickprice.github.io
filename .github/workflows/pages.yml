@@ -1,0 +1,132 @@
+# Pubblica il sito su GitHub Pages (https://brickprice.github.io).
+#
+# A mano (Actions -> "Pubblica sito" -> Run workflow), con "Aggiorna i prezzi" spuntato:
+#   1. riprende i JSON gia' pubblicati sul sito (base per tenere le serie non aggiornate)
+#   2. lancia  python bricklink_minifigs.py --format json  con il token dei secrets
+#      dell'environment "bricklink" (~3.150 chiamate API, 20-30 minuti)
+#   3. il programma valida i JSON; se qualcosa fallisce il workflow si ferma
+#      e sul sito resta la versione precedente
+#   4. copia i JSON in site/data/ e pubblica
+#
+# A ogni push su main che tocca site/ o questo file: pubblica la pagina senza
+# chiamare BrickLink, rimettendo i JSON gia' online.
+#
+# I dati non vanno mai su git: vivono solo nel sito pubblicato.
+name: Pubblica sito
+
+on:
+  workflow_dispatch:
+    inputs:
+      aggiorna_dati:
+        description: "Aggiorna i prezzi da BrickLink (~3.150 chiamate API)"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  SITE_URL: https://brickprice.github.io
+
+jobs:
+  dati:
+    name: Raccolta prezzi BrickLink
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.aggiorna_dati }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: bricklink
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installa le dipendenze
+        run: pip install -r requirements.txt
+
+      - name: Riprendi i dati gia' pubblicati
+        run: bash .github/scripts/restore-data.sh "$SITE_URL" data/web
+
+      - name: Scarica i prezzi e genera i JSON
+        env:
+          BRICKLINK_CONSUMER_KEY: ${{ secrets.BRICKLINK_CONSUMER_KEY }}
+          BRICKLINK_CONSUMER_SECRET: ${{ secrets.BRICKLINK_CONSUMER_SECRET }}
+          BRICKLINK_TOKEN_VALUE: ${{ secrets.BRICKLINK_TOKEN_VALUE }}
+          BRICKLINK_TOKEN_SECRET: ${{ secrets.BRICKLINK_TOKEN_SECRET }}
+          PYTHONUNBUFFERED: "1"
+        run: python bricklink_minifigs.py --format json
+
+      - name: Riepilogo
+        run: |
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          m = json.load(open("data/web/metadata.json", encoding="utf-8"))
+          c = m["counts"]
+          print("### Dati generati")
+          print(f"- Versione: `{m['dataset_version']}`")
+          print(f"- Serie: {c['series']} - minifigure: {c['minifigures']} (con prezzo: {c['minifigures_with_price']})")
+          print(f"- Aggiornate in questo giro: {len(m['series_updated_this_run'])}")
+          if m["series_missing"]:
+              print(f"- Mancanti: {', '.join(m['series_missing'])}")
+          EOF
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dataset
+          path: data/web/*.json
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Pubblicazione
+    needs: dati
+    if: ${{ !cancelled() && (needs.dati.result == 'success' || needs.dati.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Dati appena generati
+        if: ${{ needs.dati.result == 'success' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: dataset
+          path: data/web
+
+      - name: Dati gia' pubblicati (nessun aggiornamento prezzi)
+        if: ${{ needs.dati.result == 'skipped' }}
+        run: bash .github/scripts/restore-data.sh "$SITE_URL" data/web
+
+      - name: Copia i dati nel sito
+        run: |
+          if [ -f data/web/metadata.json ]; then
+            mkdir -p site/data
+            cp data/web/*.json site/data/
+            echo "Dati inclusi: $(ls site/data | tr '\n' ' ')"
+          else
+            echo "Nessun dato disponibile: pubblico solo la pagina."
+          fi
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5

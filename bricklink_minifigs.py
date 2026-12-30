@@ -25,9 +25,10 @@ import html
 import json
 import os
 import re
+import shutil
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 try:
     from openpyxl import Workbook, load_workbook
@@ -39,6 +40,8 @@ except ImportError:
 
 API_BASE = "https://api.bricklink.com/api/store/v1"
 HERE = os.path.dirname(os.path.abspath(__file__))
+WEB_DIR = os.path.join(HERE, "data", "web")   # JSON per il sito (--format json|all)
+FORMATS = ("excel", "json", "all")
 
 HEADERS = [
     "Item No",
@@ -224,10 +227,12 @@ class BrickLinkClient:
             figs.append((item_no, clean_name(info.get("name", "")), "SET"))
         return figs
 
-    def get_avg_price(self, item_no, item_type, guide_type, new_or_used, pc):
+    def get_price_stats(self, item_no, item_type, guide_type, new_or_used, pc):
         """
-        Prezzo medio della Price Guide (il valore "Avg Price" del sito), oppure None.
+        Statistiche della Price Guide, oppure None se non ci sono annunci/vendite.
         guide_type: 'stock' (in vendita) | 'sold' (venduto ultimi 6 mesi). 1 chiamata.
+        'avg' e' il valore "Avg Price" del sito (quello dell'Excel); min, max,
+        qty_avg e quantita' arrivano nella stessa risposta, senza chiamate in piu'.
         """
         params = {"guide_type": guide_type, "new_or_used": new_or_used,
                   "currency_code": pc["currency"], "vat": pc["vat"]}
@@ -236,14 +241,41 @@ class BrickLinkClient:
         elif pc["region"]:
             params["region"] = pc["region"]
         data = self._get(f"/items/{item_type}/{item_no}/price", params=params)
-        if not data:
-            return None
+        return price_stats_from(data)
+
+    def get_avg_price(self, item_no, item_type, guide_type, new_or_used, pc):
+        """Prezzo medio della Price Guide (il valore "Avg Price" del sito), oppure None."""
+        stats = self.get_price_stats(item_no, item_type, guide_type, new_or_used, pc)
+        return stats["avg"] if stats else None
+
+
+def price_stats_from(data):
+    """Risposta /price -> dict di statistiche, oppure None (nessun annuncio/vendita: cella vuota)."""
+    if not data:
+        return None
+
+    def money(key):
         try:
-            if int(data.get("unit_quantity") or 0) <= 0:
-                return None  # nessun annuncio/vendita: cella vuota
-            return round(float(data.get("avg_price") or 0), 2)
+            v = data.get(key)
+            return None if v in (None, "") else round(float(v), 2)
         except (TypeError, ValueError):
             return None
+
+    def count(key):
+        try:
+            return int(data.get(key) or 0)
+        except (TypeError, ValueError):
+            return None
+
+    try:
+        if int(data.get("unit_quantity") or 0) <= 0:
+            return None
+        avg = round(float(data.get("avg_price") or 0), 2)
+    except (TypeError, ValueError):
+        return None
+    return {"avg": avg, "min": money("min_price"), "max": money("max_price"),
+            "qty_avg": money("qty_avg_price"),
+            "unit_quantity": count("unit_quantity"), "total_quantity": count("total_quantity")}
 
 
 def clean_name(raw):
@@ -258,16 +290,308 @@ def _fmt(v):
     return "-" if v is None else f"{v:.2f}"
 
 
-def fetch_prices(client, figs, pc, log):
-    """Righe [item_no, nome, newStock, usedStock, newSold, usedSold]. 4 chiamate a figura."""
-    rows = []
+# Ordine delle 4 colonne di prezzo dell'Excel = ordine delle chiavi nel JSON
+PRICE_GUIDES = (("stock_new", "stock", "N"), ("stock_used", "stock", "U"),
+                ("sold_new", "sold", "N"), ("sold_used", "sold", "U"))
+
+
+def fetch_price_records(client, figs, pc, log):
+    """
+    Una raccolta per entrambi i formati: [{item_no, name, item_type, prices}].
+    prices = {stock_new|stock_used|sold_new|sold_used: statistiche o None}. 4 chiamate a figura.
+    """
+    records = []
     for idx, (item_no, name, item_type) in enumerate(figs, start=1):
-        vals = [client.get_avg_price(item_no, item_type, g, nu, pc)
-                for g, nu in (("stock", "N"), ("stock", "U"), ("sold", "N"), ("sold", "U"))]
-        rows.append([item_no, name] + vals)
+        prices = {key: client.get_price_stats(item_no, item_type, g, nu, pc)
+                  for key, g, nu in PRICE_GUIDES}
+        rec = {"item_no": item_no, "name": name, "item_type": item_type, "prices": prices}
+        records.append(rec)
+        vals = excel_row(rec)[2:]
         log(f"    [{idx}/{len(figs)}] {item_no:<9} {name[:38]:<38} "
             f"N {_fmt(vals[0])}  U {_fmt(vals[1])}  soldN {_fmt(vals[2])}  soldU {_fmt(vals[3])}")
-    return rows
+    return records
+
+
+def excel_row(rec):
+    """Riga Excel [item_no, nome, newStock, usedStock, newSold, usedSold] (solo i prezzi medi)."""
+    return [rec["item_no"], rec["name"]] + [
+        (rec["prices"].get(key) or {}).get("avg") for key, _, _ in PRICE_GUIDES]
+
+
+def fetch_prices(client, figs, pc, log):
+    """Righe [item_no, nome, newStock, usedStock, newSold, usedSold]. 4 chiamate a figura."""
+    return [excel_row(r) for r in fetch_price_records(client, figs, pc, log)]
+
+
+# =============================================================================
+# JSON per il sito (--format json|all)
+# =============================================================================
+# Scrive in data/web/ metadata.json, series.json e minifigures.json.
+# Le serie non aggiornate in questa esecuzione mantengono i dati precedenti;
+# i file nuovi si scrivono in una cartella temporanea, si validano e solo dopo
+# prendono il posto dei vecchi. Non tocca l'Excel.
+SCHEMA_VERSION = 1
+WEB_FILES = ("metadata.json", "series.json", "minifigures.json")
+
+# Chiave nel JSON -> (guide_type, new_or_used) della Price Guide BrickLink
+WEB_PRICE_KEYS = {
+    "stock_new": ("stock", "N"),
+    "stock_used": ("stock", "U"),
+    "sold_new": ("sold", "N"),
+    "sold_used": ("sold", "U"),
+}
+STAT_FIELDS = ("avg", "min", "max", "qty_avg", "unit_quantity", "total_quantity")
+
+# Tipo di articolo BrickLink -> parametro della pagina di catalogo
+CATALOG_PARAM = {"SET": "S", "MINIFIG": "M", "PART": "P", "GEAR": "G", "BOOK": "B"}
+
+
+class ExportError(Exception):
+    """Errore di un'esportazione: il programma lo mostra come messaggio, senza traceback."""
+
+
+class WebExportError(ExportError):
+    """Errore che impedisce di scrivere il JSON. I file gia' presenti restano intatti."""
+
+
+def _utc_now():
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def _iso(dt):
+    return dt.isoformat().replace("+00:00", "Z")
+
+
+def series_kind(sheet):
+    """'numbered' per le serie 01..29, 'themed' per le serie a tema (stessa regola di --only)."""
+    return "numbered" if str(sheet).isdigit() else "themed"
+
+
+def catalog_url(item_no, item_type):
+    param = CATALOG_PARAM.get(str(item_type or "").upper(), "S")
+    return f"https://www.bricklink.com/v2/catalog/catalogitem.page?{param}={item_no}"
+
+
+def _read_json(path):
+    with open(path, "r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+class WebExporter:
+    def __init__(self, out_dir, config_series, selected_series, price_filter, log=print):
+        """
+        config_series:   tutte le serie della config (decide quali serie esistono e l'ordine)
+        selected_series: le serie che questa esecuzione prova ad aggiornare
+        price_filter:    dict di price_settings() (region, country_code, currency, vat)
+        """
+        self.out_dir = os.path.abspath(out_dir)
+        self.log = log
+        self.price_filter = dict(price_filter)
+        self.config_series = [s for s in config_series if s.get("sheet")]
+        self.order = [s["sheet"] for s in self.config_series]
+        self.series = {}   # sheet -> record serie
+        self.figures = {}  # sheet -> [record minifigure]
+        self.updated = []  # serie aggiornate in questa esecuzione
+        self._load_previous(selected_series)
+
+    # ------------------------------------------------------------------ lettura
+    def _load_previous(self, selected_series):
+        meta_path = os.path.join(self.out_dir, "metadata.json")
+        if not os.path.isfile(meta_path):
+            return
+        try:
+            meta = _read_json(meta_path)
+            series = _read_json(os.path.join(self.out_dir, "series.json"))
+            figures = _read_json(os.path.join(self.out_dir, "minifigures.json"))
+        except (OSError, ValueError) as exc:
+            self.log(f"[avviso json] dataset precedente illeggibile ({exc}): riparto da zero.")
+            return
+
+        if meta.get("schema_version") != SCHEMA_VERSION:
+            self.log(f"[avviso json] dataset precedente con schema {meta.get('schema_version')} "
+                     f"(attuale {SCHEMA_VERSION}): riparto da zero.")
+            return
+
+        if meta.get("price_filter") != self.price_filter:
+            fetchable = {s["sheet"] for s in self.config_series if s.get("set") or s.get("prefix")}
+            chosen = {s.get("sheet") for s in selected_series}
+            if not fetchable <= chosen:
+                raise WebExportError(
+                    "Il filtro prezzi (regione/valuta/IVA) e' cambiato rispetto a data/web/: "
+                    "non posso unire prezzi calcolati con filtri diversi. "
+                    "Rilancia senza --only per rigenerare tutte le serie.")
+            self.log("[avviso json] filtro prezzi cambiato: il dataset precedente verra' sostituito.")
+            return
+
+        known = set(self.order)
+        for rec in series:
+            if rec.get("id") in known:
+                self.series[rec["id"]] = rec
+                self.figures[rec["id"]] = []
+        for rec in figures:
+            sid = rec.get("series_id")
+            if sid in self.figures:
+                self.figures[sid].append(rec)
+
+    # --------------------------------------------------------------- scrittura
+    def add_series(self, s, records, updated_at=None):
+        """
+        s:       la serie della config
+        records: [{"item_no", "name", "item_type", "prices": {chiave: stats|None}}, ...]
+        Aggiorna la serie e riscrive il dataset (come l'Excel, che salva dopo ogni serie).
+        """
+        sheet = s["sheet"]
+        stamp = _iso(updated_at or _utc_now())
+        self.series[sheet] = {
+            "id": sheet,
+            "label": s.get("label", sheet),
+            "set": s.get("set"),
+            "prefix": s.get("prefix"),
+            "kind": series_kind(sheet),
+            "figure_count": len(records),
+            "updated_at": stamp,
+        }
+        self.figures[sheet] = [{
+            "id": r["item_no"],
+            "name": r["name"],
+            "item_type": r["item_type"],
+            "series_id": sheet,
+            "bricklink_url": catalog_url(r["item_no"], r["item_type"]),
+            "prices": {k: r["prices"].get(k) for k in WEB_PRICE_KEYS},
+            "updated_at": stamp,
+        } for r in records]
+        if sheet not in self.updated:
+            self.updated.append(sheet)
+        self.write()
+
+    def build(self):
+        """Il dataset completo, in memoria: (metadata, series, minifigures)."""
+        series = [self.series[sh] for sh in self.order if sh in self.series]
+        figures = [f for sh in self.order if sh in self.series for f in self.figures.get(sh, [])]
+        now = _utc_now()
+        fetchable = [s["sheet"] for s in self.config_series if s.get("set") or s.get("prefix")]
+        metadata = {
+            "schema_version": SCHEMA_VERSION,
+            "dataset_version": now.strftime("%Y%m%dT%H%M%SZ"),
+            "generated_at": _iso(now),
+            "source": "BrickLink API - Price Guide",
+            "price_filter": self.price_filter,
+            "price_keys": {k: {"guide_type": g, "new_or_used": nu} for k, (g, nu) in WEB_PRICE_KEYS.items()},
+            "counts": {
+                "series": len(series),
+                "minifigures": len(figures),
+                "minifigures_with_price": sum(
+                    1 for f in figures if any(f["prices"].get(k) for k in WEB_PRICE_KEYS)),
+            },
+            "series_updated_this_run": list(self.updated),
+            "series_missing": [sh for sh in fetchable if sh not in self.series],
+        }
+        return metadata, series, figures
+
+    def write(self):
+        metadata, series, figures = self.build()
+        validate_web_dataset(metadata, series, figures)
+
+        parent = os.path.dirname(self.out_dir)
+        os.makedirs(parent, exist_ok=True)
+        base = os.path.basename(self.out_dir)
+        tmp = os.path.join(parent, f".{base}-tmp-{metadata['dataset_version']}")
+        old = os.path.join(parent, f".{base}-old-{metadata['dataset_version']}")
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.makedirs(tmp)
+        try:
+            for name, content in zip(WEB_FILES, (metadata, series, figures)):
+                with open(os.path.join(tmp, name), "w", encoding="utf-8", newline="\n") as fh:
+                    json.dump(content, fh, ensure_ascii=False, indent=1)
+                    fh.write("\n")
+            # Riletti dal disco: si pubblica solo cio' che si rilegge e supera la validazione.
+            validate_web_dataset(*(_read_json(os.path.join(tmp, n)) for n in WEB_FILES))
+            if os.path.isdir(self.out_dir):
+                os.replace(self.out_dir, old)
+                try:
+                    os.replace(tmp, self.out_dir)
+                except OSError:
+                    os.replace(old, self.out_dir)
+                    raise
+                shutil.rmtree(old, ignore_errors=True)
+            else:
+                os.replace(tmp, self.out_dir)
+        except OSError as exc:
+            raise WebExportError(f"Impossibile scrivere {self.out_dir}: {exc}") from exc
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+# =============================================================================
+# Validazione
+# =============================================================================
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def validate_web_dataset(metadata, series, figures):
+    """Controlli bloccanti prima di sostituire i file. Solleva WebExportError."""
+    errors = []
+
+    if not isinstance(metadata, dict) or metadata.get("schema_version") != SCHEMA_VERSION:
+        errors.append("metadata: schema_version mancante o diverso")
+    if not isinstance(series, list) or not isinstance(figures, list):
+        raise WebExportError("Dataset non valido: series e minifigures devono essere liste")
+    if not series or not figures:
+        errors.append("dataset vuoto")
+
+    series_ids = set()
+    for rec in series:
+        sid = rec.get("id") if isinstance(rec, dict) else None
+        if not isinstance(sid, str) or not sid:
+            errors.append(f"serie senza id: {rec!r}"[:200])
+            continue
+        if sid in series_ids:
+            errors.append(f"serie duplicata: {sid}")
+        series_ids.add(sid)
+        if not isinstance(rec.get("label"), str) or not rec.get("updated_at"):
+            errors.append(f"serie {sid}: label o updated_at mancanti")
+
+    fig_ids, per_series = set(), {}
+    for rec in figures:
+        fid = rec.get("id") if isinstance(rec, dict) else None
+        if not isinstance(fid, str) or not fid:
+            errors.append(f"minifigure senza id: {rec!r}"[:200])
+            continue
+        if fid in fig_ids:
+            errors.append(f"minifigure duplicata: {fid}")
+        fig_ids.add(fid)
+        if not isinstance(rec.get("name"), str) or not rec.get("name"):
+            errors.append(f"{fid}: nome mancante")
+        sid = rec.get("series_id")
+        if sid not in series_ids:
+            errors.append(f"{fid}: serie '{sid}' inesistente")
+        per_series[sid] = per_series.get(sid, 0) + 1
+        prices = rec.get("prices")
+        if not isinstance(prices, dict) or set(prices) != set(WEB_PRICE_KEYS):
+            errors.append(f"{fid}: prezzi mancanti o con chiavi inattese")
+            continue
+        for key, stats in prices.items():
+            if stats is None:
+                continue
+            if not isinstance(stats, dict) or set(stats) != set(STAT_FIELDS):
+                errors.append(f"{fid}.{key}: campi statistici inattesi")
+            elif not all(v is None or _is_num(v) for v in stats.values()):
+                errors.append(f"{fid}.{key}: valori non numerici")
+
+    for rec in series:
+        if isinstance(rec, dict) and rec.get("id") in series_ids:
+            if rec.get("figure_count") != per_series.get(rec["id"], 0):
+                errors.append(f"serie {rec['id']}: figure_count non coerente")
+
+    counts = metadata.get("counts", {}) if isinstance(metadata, dict) else {}
+    if counts.get("series") != len(series) or counts.get("minifigures") != len(figures):
+        errors.append("metadata: conteggi non coerenti con i file")
+
+    if errors:
+        more = f" (+{len(errors) - 10} altri)" if len(errors) > 10 else ""
+        raise WebExportError("Dataset JSON non valido, file non sostituiti: "
+                             + "; ".join(errors[:10]) + more)
 
 
 # =============================================================================
@@ -384,6 +708,10 @@ def _pin_images(wb):
             img.ref = BytesIO(data)
 
 
+class ExcelSaveError(ExportError):
+    """L'Excel non si puo' salvare (di solito perche' e' aperto). Il file su disco resta com'era."""
+
+
 def save_workbook_safe(wb, path):
     """Salva su un file temporaneo e poi sostituisce l'originale (niente Excel corrotti)."""
     _pin_images(wb)
@@ -394,7 +722,7 @@ def save_workbook_safe(wb, path):
     except PermissionError:
         if os.path.exists(tmp):
             os.remove(tmp)
-        sys.exit(f"\nImpossibile salvare {path}. Chiudi il file Excel se e' aperto e riprova.")
+        raise ExcelSaveError(f"Impossibile salvare {path}. Chiudi il file Excel se e' aperto e riprova.")
     except Exception:
         if os.path.exists(tmp):
             os.remove(tmp)
@@ -600,7 +928,7 @@ def cmd_photos_only(wb, series, out_path, currency, images):
     print(f"\nFatto: foto inserite in {done} fogli -> {out_path}")
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Aggiorna l'Excel delle minifigure LEGO da BrickLink.")
     parser.add_argument("--config", default=os.path.join(HERE, "config.json"), help="percorso config.json")
     parser.add_argument("--output", default=None, help="file Excel di output (default da config)")
@@ -609,7 +937,11 @@ def main():
     parser.add_argument("--verify", action="store_true", help="controlla i numeri di set, senza prezzi")
     parser.add_argument("--discover", action="store_true", help="cerca serie CMF mancanti nella config")
     parser.add_argument("--solo-foto", action="store_true", help="aggiunge solo le foto (0 chiamate API)")
-    args = parser.parse_args()
+    parser.add_argument("--format", choices=FORMATS, default="excel",
+                        help="excel (default) | json = dati per il sito in data/web/ | all = entrambi")
+    args = parser.parse_args(argv)
+    if args.solo_foto and args.format != "excel":
+        parser.error("--solo-foto vale solo per l'Excel")
 
     cfg = load_config(args.config)
     settings = cfg["settings"]
@@ -621,7 +953,10 @@ def main():
     out_path = args.output or settings.get("output_file", "bricklink_minifigures.xlsx")
     if not os.path.isabs(out_path):
         out_path = os.path.join(HERE, out_path)
-    images = ImageFetcher(os.path.join(HERE, "immagini")) if settings.get("images", True) else None
+    excel_on = args.format in ("excel", "all")
+    json_on = args.format in ("json", "all")
+    images = (ImageFetcher(os.path.join(HERE, "immagini"))
+              if excel_on and settings.get("images", True) else None)
 
     if args.solo_foto:
         return cmd_photos_only(open_workbook(out_path), series, out_path, pc["currency"], images)
@@ -636,8 +971,29 @@ def main():
         return cmd_verify(client, series)
 
     # ---- Aggiornamento prezzi -------------------------------------------------
-    wb = open_workbook(out_path)
+    # Con --format all un errore di un formato ferma solo quello: l'altro continua.
+    failed = {}
+
+    def guard(name, fn):
+        if args.format != "all":
+            return True, fn()  # un solo formato: gli errori si comportano come sempre
+        try:
+            return True, fn()
+        except Exception as exc:
+            failed[name] = str(exc)
+            print(f"[errore {name}] {exc} -- {name} interrotto, l'altro formato continua.")
+            return False, None
+
     filtro = describe_filter(pc)
+    wb = web = None
+    if excel_on:
+        excel_on, wb = guard("excel", lambda: open_workbook(out_path))
+    if json_on:
+        json_on, web = guard("json", lambda: WebExporter(
+            WEB_DIR, cfg["series"], series, pc))
+    if not excel_on and not json_on:
+        raise ExportError("Nessun formato di uscita utilizzabile, nessuna chiamata API fatta.")
+
     budget = int(settings.get("daily_call_budget", 4800))
     print(f"Filtro prezzi: {filtro}")
     updated, skipped, not_done = [], [], []
@@ -660,7 +1016,7 @@ def main():
                 not_done = [x.get("sheet") for x in series[i:]]
                 print(f"[stop] il limite giornaliero di {budget} chiamate verrebbe superato.")
                 break
-            rows = fetch_prices(client, figs, pc, print)
+            records = fetch_price_records(client, figs, pc, print)
         except Exception as exc:
             if re.search(r"429|too.?many|exceed|limit|quota", str(exc), re.I):
                 print(f"[stop] BrickLink rifiuta le richieste (limite giornaliero?): {exc}")
@@ -670,29 +1026,52 @@ def main():
             skipped.append(sheet)
             continue
 
-        title = f"{label}  |  {origine}  |  agg. {datetime.now():%Y-%m-%d %H:%M}"
-        upsert_sheet(wb, sheet, title, rows, pc["currency"], images)
         updated.append(sheet)
-        # Salvataggio dopo ogni serie: se qualcosa si interrompe, i fogli fatti restano.
-        write_info_sheet(wb, filtro, updated)
-        reorder_sheets(wb, [x.get("sheet") for x in cfg["series"]])
-        save_workbook_safe(wb, out_path)
-        print(f"    salvato ({len(rows)} minifig) -> {out_path}")
+        # Salvataggio dopo ogni serie: se qualcosa si interrompe, i dati fatti restano.
+        if excel_on:
+            def write_excel():
+                rows = [excel_row(r) for r in records]
+                title = f"{label}  |  {origine}  |  agg. {datetime.now():%Y-%m-%d %H:%M}"
+                upsert_sheet(wb, sheet, title, rows, pc["currency"], images)
+                write_info_sheet(wb, filtro, updated)
+                reorder_sheets(wb, [x.get("sheet") for x in cfg["series"]])
+                save_workbook_safe(wb, out_path)
+                print(f"    salvato ({len(rows)} minifig) -> {out_path}")
+            excel_on, _ = guard("excel", write_excel)
+        if json_on:
+            def write_json():
+                web.add_series(s, records)
+                print(f"    json aggiornato ({len(records)} minifig) -> {WEB_DIR}")
+            json_on, _ = guard("json", write_json)
+        if not excel_on and not json_on:
+            not_done = [x.get("sheet") for x in series[i + 1:]]
+            print("[stop] nessun formato di uscita ancora attivo.")
+            break
 
     print("\n" + "=" * 60)
-    print(f"Fatto. Fogli aggiornati: {len(updated)}  |  saltati: {len(skipped)}")
+    label_done = "Fogli aggiornati" if args.format == "excel" else "Serie aggiornate"
+    print(f"Fatto. {label_done}: {len(updated)}  |  saltati: {len(skipped)}")
     if skipped:
         print("Saltati: " + ", ".join(skipped))
     print(f"Chiamate API usate: {client.calls}  (limite BrickLink ~5000/giorno)")
     if not_done:
         print(f"\n(!) Non aggiornate per il limite giornaliero: {', '.join(not_done)}")
-        print(f'    Domani rilancia solo quelle:  run.bat --only "{",".join(not_done)}"')
-    print(f"File: {out_path}")
+        extra = "" if args.format == "excel" else f" --format {args.format}"
+        print(f'    Domani rilancia solo quelle:  run.bat --only "{",".join(not_done)}"{extra}')
+    if args.format in ("excel", "all"):
+        print(f"File: {out_path}" + ("  (NON aggiornato fino in fondo)" if "excel" in failed else ""))
+    if args.format in ("json", "all"):
+        print(f"Dati sito: {WEB_DIR}" + ("  (NON aggiornati fino in fondo)" if "json" in failed else ""))
+    if failed:
+        raise ExportError("Esportazione non riuscita per: " + ", ".join(
+            f"{k} ({v})" for k, v in failed.items()))
 
 
 if __name__ == "__main__":
     try:
         main()
+    except ExportError as exc:
+        sys.exit(f"\n{exc}")
     except KeyboardInterrupt:
         print("\n\n(!) Interrotto. I fogli gia' salvati restano nell'Excel.")
         sys.exit(1)

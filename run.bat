@@ -5,6 +5,8 @@ REM   run.bat                          (aggiorna tutti i fogli)
 REM   run.bat --only "01,Disney 1"     (solo alcuni fogli)
 REM   run.bat --verify                 (controlla credenziali e numeri di set)
 REM   run.bat --list                   (elenca le serie)
+REM   run.bat --format json            (dati per il sito in data\web invece dell'Excel)
+REM   run.bat --format all             (Excel + dati per il sito)
 cd /d "%~dp0"
 call :findpy
 if not defined PY goto :nopy

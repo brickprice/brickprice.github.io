@@ -45,12 +45,14 @@ Le librerie necessarie vengono installate **da sole** al primo avvio di `run.bat
    registra un **Consumer**: otterrai **Consumer Key** e **Consumer Secret**.
 3. Nella stessa pagina, crea un **Access Token**: ti verrà chiesto un **indirizzo IP**.
    - Metti il tuo IP pubblico (cercalo su Google con *"what is my ip"*), **oppure**
-     metti `0.0.0.0` per consentire le chiamate da qualsiasi IP (più comodo se il tuo
-     IP cambia spesso).
+     metti `0.0.0.0` sia come **IP Address** sia come **IP Mask** per consentire le
+     chiamate da qualsiasi IP (più comodo se il tuo IP cambia spesso). Attenzione: la
+     maschera di default `255.255.255.255` con IP `0.0.0.0` non funziona
+     (errore `TOKEN_IP_MISMATCHED`).
    - Otterrai **Token Value** e **Token Secret**.
 
 > Se in futuro le chiamate danno errore di autenticazione (`code 401`), quasi sempre è
-> perché il tuo IP è cambiato: torna in quella pagina e aggiorna l'IP del token (o usa `0.0.0.0`).
+> perché il tuo IP è cambiato: torna in quella pagina e aggiorna l'IP del token (o usa IP e maschera `0.0.0.0`).
 
 ---
 
@@ -109,8 +111,12 @@ nome ufficiale di ogni set e quante minifigure contiene, senza scaricare prezzi.
 | `run.bat --discover` | cerca su BrickLink le serie CMF che mancano nella config (~110 chiamate) |
 | `run.bat --solo-foto` | aggiunge le foto ai fogli esistenti, senza chiamate API |
 | `run.bat --output "C:\percorso\mio.xlsx"` | salva in un percorso diverso |
+| `run.bat --format json` | invece dell'Excel scrive i dati per il sito in `data/web/` |
+| `run.bat --format all` | Excel e dati per il sito, con una sola raccolta dati |
 
 (Su macOS/Linux usa `./run.sh` al posto di `run.bat`.)
+
+`--format` si combina con gli altri comandi, per esempio `run.bat --format json --only "01"`.
 
 ---
 
@@ -156,6 +162,29 @@ Ogni serie è una riga nell'elenco `series` di `config.json`:
 - **Cella vuota** = nessun annuncio/vendita con il filtro scelto (non significa prezzo zero).
 - **Foto**: scaricate da img.bricklink.com (non consumano chiamate API) e salvate nella
   cartella `immagini`, così non si riscaricano.
+
+---
+
+---
+
+## -- format json
+
+Con `--format json` (o `all`) il programma scrive in `data/web/`:
+
+| File | Contenuto |
+|---|---|
+| `metadata.json` | versione dello schema e del dataset, data, filtro prezzi, conteggi, serie mancanti |
+| `series.json` | le serie, ognuna con la data del suo ultimo aggiornamento |
+| `minifigures.json` | le minifigure, con le 4 statistiche della Price Guide |
+
+Per ogni minifigure, `prices` ha 4 voci (`stock_new`, `stock_used`, `sold_new`, `sold_used`,
+le stesse 4 colonne dell'Excel). Ognuna è `null` se non ci sono annunci/vendite, altrimenti:
+`avg` (il valore dell'Excel), `min`, `max`, `qty_avg`, `unit_quantity`, `total_quantity`.
+Arrivano tutti nella stessa risposta dell'API: **nessuna chiamata in più** rispetto all'Excel.
+
+- Le serie non aggiornate (`--only`, errori, limite giornaliero) **mantengono i dati precedenti**.
+- I file nuovi vengono scritti in una cartella temporanea e **validati**; solo dopo
+  sostituiscono i vecchi. Se qualcosa va storto `data/web/` resta com'era.
 
 ---
 
