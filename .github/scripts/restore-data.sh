@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Scarica i JSON gia' pubblicati sul sito in una cartella locale.
-# Tutto o niente: se manca anche un solo file la cartella resta vuota
-# (primo giro, oppure sito senza dati).
-#   uso: restore-data.sh https://brickprice.github.io data/web
+
 set -euo pipefail
 
 site_url="$1"
