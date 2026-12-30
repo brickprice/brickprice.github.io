@@ -3,7 +3,7 @@
 # A mano (Actions -> "Pubblica sito" -> Run workflow), con "Aggiorna i prezzi" spuntato:
 #   1. riprende i JSON gia' pubblicati sul sito (base per tenere le serie non aggiornate)
 #   2. lancia  python bricklink_minifigs.py --format json  con il token dei secrets
-#      dell'environment "bricklink" (~3.150 chiamate API, 20-30 minuti)
+#      dell'environment "brickprice" (~3.150 chiamate API, 20-30 minuti)
 #   3. il programma valida i JSON; se qualcosa fallisce il workflow si ferma
 #      e sul sito resta la versione precedente
 #   4. copia i JSON in site/data/ e pubblica
@@ -43,7 +43,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.aggiorna_dati }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    environment: bricklink
+    environment: brickprice
     steps:
       - uses: actions/checkout@v7
 
