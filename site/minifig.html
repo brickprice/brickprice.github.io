@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minifigure — BrickPrice</title>
+<meta name="description" content="Prezzo e valore di una minifigure LEGO.">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0b1b3a">
+<link rel="stylesheet" href="style.css">
+<script src="script.js" defer></script>
+</head>
+<body data-pagina="minifig">
+  <header class="testata">
+    <div class="contenitore testata-riga">
+      <a class="marchio" href="index.html" aria-label="BrickPrice, pagina iniziale">
+        <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="marchio-nome">Brick<b>Price</b></span>
+      </a>
+      <nav class="schede-nav" aria-label="Sezioni">
+        <a id="nav-serie" href="catalogo.html#vista=serie">Serie</a>
+        <a id="nav-minifigure" href="catalogo.html#vista=minifigure">Minifigure</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="contenitore">
+    <section id="intestazione" class="intestazione"></section>
+
+    <p id="stato" class="stato" role="status">Carico il catalogo…</p>
+    <div id="griglia"></div>
+    <noscript><p class="stato">Per vedere il catalogo serve JavaScript attivo nel browser.</p></noscript>
+  </main>
+
+  <footer class="contenitore piede">
+    <p id="fonte"></p>
+  </footer>
+</body>
+</html>

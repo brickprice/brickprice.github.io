@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serie — BrickPrice</title>
+<meta name="description" content="Tutte le serie e le minifigure LEGO collezionabili, con foto e prezzi nuovo e usato da ordinare e filtrare.">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0b1b3a">
+<link rel="stylesheet" href="style.css">
+<script src="script.js" defer></script>
+</head>
+<body data-pagina="catalogo">
+  <header class="testata">
+    <div class="contenitore testata-riga">
+      <a class="marchio" href="index.html" aria-label="BrickPrice, pagina iniziale">
+        <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="marchio-nome">Brick<b>Price</b></span>
+      </a>
+      <nav class="schede-nav" aria-label="Sezioni">
+        <a id="nav-serie" href="#vista=serie">Serie</a>
+        <a id="nav-minifigure" href="#vista=minifigure">Minifigure</a>
+      </nav>
+      <input id="cerca" class="cerca" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Cerca" aria-label="Cerca">
+    </div>
+  </header>
+
+  <main class="contenitore">
+    <section id="intestazione" class="intestazione"></section>
+
+    <div id="comandi" class="comandi" hidden>
+      <div class="gruppo" role="group" aria-label="Ordina per">
+        <span class="etichetta">Ordina per</span>
+        <div class="segmenti" id="ordina">
+          <button type="button" data-ordina="numero"><span id="testo-numero">N. serie</span></button>
+          <button type="button" data-ordina="prezzo"><span>Prezzo</span></button>
+          <button type="button" data-ordina="nome"><span>Nome</span></button>
+        </div>
+      </div>
+      <div class="gruppo" role="group" aria-label="Condizione">
+        <span class="etichetta">Condizione</span>
+        <div class="segmenti" id="condizione">
+          <button type="button" data-valore="new"><span>Nuovo</span></button>
+          <button type="button" data-valore="used"><span>Usato</span></button>
+        </div>
+      </div>
+      <div class="gruppo" role="group" aria-label="Prezzo medio">
+        <span class="etichetta">Prezzo medio</span>
+        <div class="segmenti" id="base">
+          <button type="button" data-valore="stock"><span>In vendita</span></button>
+          <button type="button" data-valore="sold"><span>Venduto, 6 mesi</span></button>
+        </div>
+      </div>
+      <label class="gruppo" id="gruppo-filtro">
+        <span class="etichetta">Mostra</span>
+        <select id="filtro"></select>
+      </label>
+    </div>
+
+    <p id="stato" class="stato" role="status">Carico il catalogo…</p>
+    <div id="griglia"></div>
+    <noscript><p class="stato">Per vedere il catalogo serve JavaScript attivo nel browser.</p></noscript>
+  </main>
+
+  <footer class="contenitore piede">
+    <p id="fonte"></p>
+  </footer>
+</body>
+</html>
