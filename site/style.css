@@ -110,6 +110,18 @@ select { height: 44px; max-width: 250px; padding: 0 10px; border: 1px solid #93a
 .nome a:focus-visible::after { outline: 3px solid var(--blue); outline-offset: 2px; }
 .info { margin-top: 3px; font-size: .875rem; color: var(--tenue); }
 
+/* Foto in arrivo: un mattoncino grigio tiene il posto */
+img[data-id] { opacity: 0; transition: opacity .25s; }
+img[data-id].pronta { opacity: 1; }
+.foto, .dettaglio-foto { position: relative; }
+.foto:has(> img:not(.pronta))::before, .dettaglio-foto:has(> img:not(.pronta))::before {
+  content: ""; position: absolute; top: 50%; left: 50%; width: 52px; height: 42px; margin: -21px 0 0 -26px;
+  background: linear-gradient(#dbe3f4 0 0) 8px 0 / 12px 9px no-repeat, linear-gradient(#dbe3f4 0 0) 32px 0 / 12px 9px no-repeat,
+    linear-gradient(#dbe3f4 0 0) 0 8px / 52px 34px no-repeat;
+  animation: attesa 1s ease-in-out infinite alternate;
+}
+@keyframes attesa { to { opacity: .45; } }
+
 /* Il prezzo sta su un mattoncino, come nel logo */
 .prezzi { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; padding: 7px 14px 14px; }
 .mattone {
@@ -125,6 +137,20 @@ select { height: 44px; max-width: 250px; padding: 0 10px; border: 1px solid #93a
 
 .vuoto { padding: 48px 0 80px; font-size: 1.1rem; }
 .piede { padding-block: 24px 32px; color: var(--tenue); font-size: .875rem; }
+
+/* Note legali in fondo e pagina privacy */
+.piede p { max-width: 90ch; }
+.piede p + p { margin-top: 8px; }
+.piede-link { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+.piede-link a:last-child { margin-left: 16px; }
+.piede a { overflow-wrap: anywhere; }
+.testo { padding-block: 32px 24px; }
+.testo h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.1; letter-spacing: -.025em; font-weight: 800; }
+.testo h2 { margin: 30px 0 8px; font-size: 1.25rem; }
+.testo p, .testo ul { max-width: 70ch; }
+.testo p + p, .testo p + ul, .testo ul + p { margin-top: 10px; }
+.testo ul { margin-bottom: 0; padding-left: 22px; }
+.testo li + li { margin-top: 6px; }
 
 /* Pagina di una minifigure */
 .dettaglio { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 28px; padding: 28px; border-radius: 10px; background: #fff; }
@@ -142,6 +168,7 @@ select { height: 44px; max-width: 250px; padding: 0 10px; border: 1px solid #93a
 .collegamenti { display: flex; flex-wrap: wrap; gap: 8px 20px; font-weight: 600; }
 
 @media (max-width: 720px) {
+  .piede-link a:last-child { margin-left: 0; width: 100%; }
   .testata-riga { flex-wrap: wrap; gap: 0 12px; padding-top: 12px; }
   .cerca { max-width: none; height: 40px; }
   .schede-nav { order: 3; width: 100%; height: 46px; }
@@ -236,11 +263,18 @@ select { height: 44px; max-width: 250px; padding: 0 10px; border: 1px solid #93a
 
 /* Catalogo: la foto si avvicina e il prezzo si stacca quando ci passi sopra */
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .scheda .foto img, .scheda .mattone { transition: transform .2s cubic-bezier(.3, 1.5, .5, 1); }
+  .scheda .foto img { transition: transform .2s cubic-bezier(.3, 1.5, .5, 1), opacity .25s; }
+  .scheda .mattone { transition: transform .2s cubic-bezier(.3, 1.5, .5, 1); }
   .scheda:hover .foto img { transform: scale(1.05); }
   .scheda:hover .mattone { transform: translateY(-3px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .home *, .home *::before { animation: none !important; transition: none !important; }
   .pioggia { display: none; }
+  .foto::before, .dettaglio-foto::before { animation: none !important; }
+  img[data-id] { transition: none; }
 }
+.home .piede { position: relative; color: #b7c3e0; text-align: center; }
+.home .piede p { margin-inline: auto; }
+.home .piede a { color: #fff; }
+.home .piede-link { justify-content: center; }

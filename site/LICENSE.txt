@@ -1,0 +1,33 @@
+BrickPrice website - All rights reserved
+Copyright (c) 2026-2027 Mario Iaccarino
+
+This license covers everything in this folder ("site"): the HTML, CSS and
+JavaScript code, the design, the icons, the "BrickPrice" name and its logo.
+
+You may:
+  - view the code on GitHub and fork the repository there, as allowed by the
+    GitHub Terms of Service;
+  - run the site on your own computer, for personal and non-commercial use.
+
+Without prior written permission you may not:
+  - publish, host or deploy the site, or a modified version of it, anywhere
+    other people can reach it, including GitHub Pages;
+  - redistribute, sell or sublicense the code or the design, or reuse
+    substantial parts of them in another project;
+  - use the BrickPrice name or logo.
+
+To ask for permission: brickprice@proton.me
+
+Third-party material is not covered and belongs to its owners: this includes
+prices, catalog data and photos from BrickLink and the LEGO trademarks. This
+license gives no rights to them.
+
+The site is provided "as is", without warranty of any kind. To the extent
+permitted by law, the author is not liable for damages arising from its use.
+
+-----------------------------------------------------------------------------
+
+In breve, in italiano (fa fede il testo inglese): puoi guardare il codice e
+avviare il sito sul tuo computer per uso personale. Non puoi pubblicarlo, ne'
+in originale ne' modificato, e non puoi usare il nome o il logo BrickPrice
+senza un permesso scritto.

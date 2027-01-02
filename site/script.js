@@ -1,4 +1,6 @@
-/* BrickPrice - catalogo di serie e minifigure. Uno script per tutte le pagine:
+/* Copyright (c) 2026-2027 Mario Iaccarino. Tutti i diritti riservati: vedi LICENSE.txt.
+
+   BrickPrice - catalogo di serie e minifigure. Uno script per tutte le pagine:
      index.html               schermata iniziale
      catalogo.html            tutte le serie e tutte le minifigure
      serie.html?id=01         una serie (id di series.json)
@@ -41,6 +43,20 @@
   const tornato = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
   let scorrimento = new Map();
   if (tornato) try { scorrimento = new Map(JSON.parse(sessionStorage.getItem(CHIAVE_SCORRIMENTO)) || []); } catch { /* si parte dall'alto */ }
+
+  /* ---------- visite ---------- */
+  // GoatCounter, senza cookie. Conta solo sul sito vero: non in locale ne' sulle copie.
+  function contaVisita() {
+    if (location.hostname !== 'brickprice.github.io') return;
+    const visita = { path: location.pathname.replace(/index\.html$/, '') + (ID ? `?id=${encodeURIComponent(ID)}` : ''), title: document.title };
+    window.goatcounter = { no_onload: true };
+    const js = document.createElement('script');
+    js.async = true;
+    js.src = 'https://gc.zgo.at/count.js';
+    js.dataset.goatcounter = 'https://brickprice-info.goatcounter.com/count';
+    js.onload = () => window.goatcounter.count(visita);
+    document.head.append(js);
+  }
 
   /* ---------- dati ---------- */
   function caricaDati() {
@@ -140,10 +156,11 @@
   const urlFigura = id => `minifig.html?id=${encodeURIComponent(id)}`;
 
   /* ---------- disegno ---------- */
+  const viste = new Set();   // foto gia' scaricate: riordinando non si rifa' la dissolvenza
   const immagine = (id, alt, extra = '') =>
-    id ? `<img src="${esc(FOTO[0](id))}" data-id="${esc(id)}" data-prova="0" alt="${esc(alt)}" decoding="async" ${extra}>`
+    id ? `<img src="${esc(FOTO[0](id))}" data-id="${esc(id)}" data-prova="0" alt="${esc(alt)}" decoding="async" ${viste.has(id) ? 'class="pronta"' : ''} ${extra}>`
        : '<span class="senza-foto">Foto non disponibile</span>';
-  const pigra = i => i < 12 ? '' : 'loading="lazy"';
+  const pigra = i => i < 6 ? 'fetchpriority="high"' : i < 12 ? '' : 'loading="lazy"';
 
   function mattone(v) {
     return v == null ? '<span class="mattone assente">Nessun prezzo</span>' : `<span class="mattone">${soldi(v)}</span>`;
@@ -344,6 +361,13 @@
     window.addEventListener('hashchange', aggiorna);
   }
 
+  // Finche' la foto non arriva si vede un mattoncino grigio (style.css), poi la foto sfuma dentro.
+  document.addEventListener('load', e => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || !img.dataset.id) return;
+    viste.add(img.dataset.id);
+    img.classList.add('pronta');
+  }, true);
   // Foto mancante: si prova la miniatura, poi un testo.
   document.addEventListener('error', e => {
     const img = e.target;
@@ -391,6 +415,7 @@
   // Schermata iniziale: basta metadata.json. Se manca, la riga dei dati resta nascosta.
   async function avviaHome() {
     animaHome();
+    contaVisita();
     try {
       const r = await fetch(`${CARTELLA_DATI}metadata.json`);
       const m = r.ok ? await r.json() : null;
@@ -419,7 +444,9 @@
     }
     if (PAGINA === 'minifig') {
       const f = figure.find(x => x.id === ID);
-      return f ? disegnaMinifig(f) : nonTrovata('Minifigure');
+      if (!f) return nonTrovata('Minifigure');
+      disegnaMinifig(f);
+      return contaVisita();
     }
     if (PAGINA === 'serie') {
       const s = perId.get(ID);
@@ -430,6 +457,7 @@
     aggiorna();
     if (tornato) window.scrollTo(0, scorrimento.get(stato.vista) || 0);
     collegaComandi();
+    contaVisita();
   }
   if (PAGINA === 'home') avviaHome();
   else avvia();

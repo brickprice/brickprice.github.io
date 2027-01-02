@@ -199,3 +199,11 @@ bricklink-minifigs/
 ├─ run.sh                  # idem per macOS/Linux
 └─ README.md               # questo file
 ```
+
+---
+
+## Licenza
+
+- **Programma Excel/JSON** (script Python, `config.json`, `run.bat`, `run.sh`): licenza MIT, puoi usarlo e modificarlo liberamente. Vedi [LICENSE](LICENSE).
+- **Sito** (cartella `site/`, nome e logo BrickPrice): tutti i diritti riservati. Puoi guardare il codice e avviarlo in locale, ma non pubblicarlo. Vedi [site/LICENSE.txt](site/LICENSE.txt).
+- **Dati e foto di BrickLink**: appartengono ai rispettivi proprietari e non sono coperti da queste licenze.

@@ -1,0 +1,36 @@
+This repository contains two parts with different licenses.
+
+1. Excel/JSON tool - MIT License (text below)
+   Applies to: bricklink_minifigs.py, config.json, requirements.txt, run.bat,
+   run.sh, README.md and the .github folder.
+
+2. Website - All rights reserved
+   Applies to: everything in the "site" folder, and the BrickPrice name and
+   logo. See site/LICENSE.txt. The MIT License does NOT apply to them.
+
+Data and photos obtained from BrickLink belong to their owners and are not
+covered by either license.
+
+-----------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026-2027 Mario Iaccarino
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
